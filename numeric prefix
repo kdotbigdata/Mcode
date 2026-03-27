@@ -22,8 +22,19 @@ let
         type text
     ),
 
-    // Step 2: Build distinct prefix list
-    DistinctPrefixes = List.Distinct(AddPrefixKey[PrefixKey]),
+    // Step 2: Extract display name
+    AddDisplayName = Table.AddColumn(
+        AddPrefixKey,
+        "displayname",
+        each
+            Text.Trim(
+                Text.Remove([Raw], {"0".."9", "-", " "})
+            ),
+        type text
+    ),
+
+    // Step 3: Build distinct prefix list
+    DistinctPrefixes = List.Distinct(AddDisplayName[PrefixKey]),
 
     PrefixTable = Table.FromList(
         DistinctPrefixes,
@@ -31,7 +42,7 @@ let
         {"PrefixKey"}
     ),
 
-    // Step 3: Create sortable key (handles hierarchy like 2-10 vs 2-2)
+    // Step 4: Create sortable key and assign rank
     AddSortText = Table.AddColumn(
         PrefixTable,
         "SortText",
@@ -46,7 +57,6 @@ let
         type text
     ),
 
-    // Step 4: Sort and assign rank
     SortPrefixes = Table.Sort(AddSortText, {{"SortText", Order.Ascending}}),
 
     AddSortRank = Table.AddIndexColumn(
@@ -57,11 +67,14 @@ let
         Int64.Type
     ),
 
+    // Keep only the columns needed for the merge
+    RankLookup = Table.SelectColumns(AddSortRank, {"PrefixKey", "sortrank"}),
+
     // Step 5: Merge rank back to original table
     MergeBack = Table.NestedJoin(
-        AddPrefixKey,
+        AddDisplayName,
         {"PrefixKey"},
-        AddSortRank,
+        RankLookup,
         {"PrefixKey"},
         "RankTbl",
         JoinKind.LeftOuter
