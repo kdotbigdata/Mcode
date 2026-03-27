@@ -6,17 +6,24 @@ It first creates a PrefixKey by removing all non-numeric characters except hyphe
 Finally, the rank is merged back into the original table, preserving all existing data while adding PrefixKey and sortrank. The result is a robust, scalable method for ordering records based on complex numeric prefixes, even when the source data is messy or inconsistently formatted.
 //
 
+// Step 1: Extract and normalize prefix
 let
     Source = #"Previous Step",
-
-    // Step 1: Extract and normalize prefix
     AddPrefixKey = Table.AddColumn(
         Source,
         "PrefixKey",
         each
             let
-                extracted = Text.Trim(Text.Select([Raw], {"0".."9", "-", " "})),
-                noSpaces = Text.Replace(extracted, " ", "")
+                txt = Text.Trim([Raw]),
+                pos = Text.PositionOfAny(
+                    txt,
+                    List.Combine({
+                        {"A".."Z"},
+                        {"a".."z"}
+                    })
+                ),
+                prefixPortion = if pos = -1 then txt else Text.Start(txt, pos),
+                noSpaces = Text.Replace(Text.Trim(prefixPortion), " ", "")
             in
                 noSpaces,
         type text
