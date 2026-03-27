@@ -1,0 +1,78 @@
+//
+This Power Query (M) snippet enhances an existing table by extracting a structured numeric prefix from a text column and using it to generate a reliable sort order.
+
+It first creates a PrefixKey by removing all non-numeric characters except hyphens, then normalizes spacing to handle inconsistent formats (e.g., "1 -1" → "1-1"). From these cleaned prefixes, it builds a distinct list, converts each into a padded hierarchical sort key (so values like 2-10 sort correctly after 2-2), and assigns a sequential sortrank.
+
+Finally, the rank is merged back into the original table, preserving all existing data while adding PrefixKey and sortrank. The result is a robust, scalable method for ordering records based on complex numeric prefixes, even when the source data is messy or inconsistently formatted.
+//
+
+let
+    Source = #"Previous Step",
+
+    // Step 1: Extract and normalize prefix
+    AddPrefixKey = Table.AddColumn(
+        Source,
+        "PrefixKey",
+        each
+            let
+                extracted = Text.Trim(Text.Select([Raw], {"0".."9", "-", " "})),
+                noSpaces = Text.Replace(extracted, " ", "")
+            in
+                noSpaces,
+        type text
+    ),
+
+    // Step 2: Build distinct prefix list
+    DistinctPrefixes = List.Distinct(AddPrefixKey[PrefixKey]),
+
+    PrefixTable = Table.FromList(
+        DistinctPrefixes,
+        Splitter.SplitByNothing(),
+        {"PrefixKey"}
+    ),
+
+    // Step 3: Create sortable key (handles hierarchy like 2-10 vs 2-2)
+    AddSortText = Table.AddColumn(
+        PrefixTable,
+        "SortText",
+        each
+            Text.Combine(
+                List.Transform(
+                    Text.Split(Text.TrimEnd([PrefixKey], {"-"}), "-"),
+                    each Text.PadStart(_, 5, "0")
+                ),
+                "."
+            ),
+        type text
+    ),
+
+    // Step 4: Sort and assign rank
+    SortPrefixes = Table.Sort(AddSortText, {{"SortText", Order.Ascending}}),
+
+    AddSortRank = Table.AddIndexColumn(
+        SortPrefixes,
+        "sortrank",
+        1,
+        1,
+        Int64.Type
+    ),
+
+    // Step 5: Merge rank back to original table
+    MergeBack = Table.NestedJoin(
+        AddPrefixKey,
+        {"PrefixKey"},
+        AddSortRank,
+        {"PrefixKey"},
+        "RankTbl",
+        JoinKind.LeftOuter
+    ),
+
+    ExpandRank = Table.ExpandTableColumn(
+        MergeBack,
+        "RankTbl",
+        {"sortrank"},
+        {"sortrank"}
+    )
+
+in
+    ExpandRank
